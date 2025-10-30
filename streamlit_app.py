@@ -9,8 +9,8 @@ import time
 # --- CONFIGURATION ---
 # IMPORTANT: Set these as environment variables for security, 
 # but for a 1-day PoC, you can hardcode them to get started.
-X_BEARER_TOKEN = "YOUR_X_BEARER_TOKEN" 
-GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
+X_BEARER_TOKEN = "AAAAAAAAAAAAAAAAAAAAAN6N5AEAAAAAqnjgLjLBWe5n2kTa2sL6vy1icfE%3DMxFEEMSAemBk06bNuwR6v6yI6gZzrPWcRMNNusw8HAKKCjfABt" 
+GEMINI_API_KEY = "AIzaSyB6oaa33uGOzrBaNuFR7EW0YydEJNdLXZA"
 
 # File to store our data
 DATA_FILE = "cyber_incidents.csv"
