@@ -1,123 +1,96 @@
 import streamlit as st
 import pandas as pd
-import requests
-import google.generativeai as genai
-import json
 import os
-import time
 
 # --- CONFIGURATION ---
-# IMPORTANT: Set these as environment variables for security, 
-# but for a 1-day PoC, you can hardcode them to get started.
-X_BEARER_TOKEN = "AAAAAAAAAAAAAAAAAAAAAN6N5AEAAAAAqnjgLjLBWe5n2kTa2sL6vy1icfE%3DMxFEEMSAemBk06bNuwR6v6yI6gZzrPWcRMNNusw8HAKKCjfABt" 
-GEMINI_API_KEY = "AIzaSyB6oaa33uGOzrBaNuFR7EW0YydEJNdLXZA"
-
-# File to store our data
+# The local CSV file we will use as our database
 DATA_FILE = "cyber_incidents.csv"
-
-# --- LLM PROMPT ---
-# This is the "brain" of our operation.
-PROMPT = """
-You are a top-tier cybersecurity intelligence analyst. Your task is to analyze the following text which is a tweet about a potential cyber incident in India.
-Extract the following information and return it ONLY as a valid JSON object with the keys: "attack_type", "affected_sector", "threat_actor", and "summary".
-
-- "attack_type": Classify the incident. Examples: "Data Breach", "Ransomware", "Phishing", "DDoS", "Website Defacement", "Unknown".
-- "affected_sector": Identify the Indian sector targeted. Examples: "Government", "Banking", "Healthcare", "Technology", "Energy", "Individual", "Unknown".
-- "threat_actor": If mentioned, name the hacking group or individual. Otherwise, "Unknown".
-- "summary": Provide a one-sentence summary of the incident.
-
-If the text is not about a cyber incident or doesn't target India, return a JSON object where every value is "N/A".
-
-Here is the text to analyze:
-"{text}"
-"""
-
-# --- X (TWITTER) API FUNCTION ---
-def search_twitter(query, max_results=10):
-    """Searches for recent tweets matching the query."""
-    headers = {"Authorization": f"Bearer {X_BEARER_TOKEN}"}
-    url = "https://api.twitter.com/2/tweets/search/recent"
-    params = {"query": query, "max_results": max_results}
-    
-    response = requests.get(url, headers=headers, params=params)
-    if response.status_code != 200:
-        st.error(f"Twitter API Error: {response.text}")
-        return []
-    return response.json().get("data", [])
-
-# --- GEMINI API FUNCTION ---
-def analyze_text_with_gemini(text):
-    """Analyzes text using the Gemini Pro model."""
-    try:
-        genai.configure(api_key=GEMINI_API_KEY)
-        model = genai.GenerativeModel('gemini-pro')
-        response = model.generate_content(PROMPT.format(text=text))
-        
-        # Clean the response to get only the JSON part
-        json_str = response.text.strip().replace("```json", "").replace("```", "").strip()
-        return json.loads(json_str)
-    except Exception as e:
-        print(f"Error analyzing text: {e}")
-        return None
 
 # --- MAIN APP LOGIC ---
 st.set_page_config(layout="wide")
-st.title("🇮🇳 Real-time Cyber Incident PoC Dashboard")
-st.write("This proof-of-concept scans X (Twitter) for cyber threats related to India and analyzes them with AI.")
+st.title("🇮🇳 Cyber Incident Intelligence Dashboard")
+st.write("Real-time cybersecurity threat intelligence monitoring for India. Tracking data breaches, ransomware attacks, and critical vulnerabilities.")
 
-# Initialize data file if it doesn't exist
-if not os.path.exists(DATA_FILE):
-    df = pd.DataFrame(columns=["timestamp", "tweet_text", "attack_type", "affected_sector", "summary"])
-    df.to_csv(DATA_FILE, index=False)
+# --- Data Loading and Processing ---
+def load_data(filepath):
+    """Loads the cyber incident data from a CSV file."""
+    if os.path.exists(filepath):
+        try:
+            # Read the CSV file
+            df = pd.read_csv(filepath)
+            
+            # --- Data Cleaning & Processing ---
+            # Convert the 'timestamp' column to datetime objects for proper sorting
+            df['timestamp'] = pd.to_datetime(df['timestamp'])
+            
+            # Sort the data so the newest incidents are on top
+            df.sort_values(by='timestamp', ascending=False, inplace=True)
+            
+            # Reformat the timestamp to be more readable
+            df['Date'] = df['timestamp'].dt.strftime('%Y-%b-%d %H:%M')
+            
+            # Rename columns for display
+            df_display = df[['Date', 'attack_type', 'affected_sector', 'victim_entity', 'threat_actor', 'severity', 'raw_text']].copy()
+            df_display.columns = ['Date', 'Attack Type', 'Sector', 'Victim', 'Threat Actor', 'Severity', 'Details']
+            
+            return df_display
+        except (pd.errors.EmptyDataError, FileNotFoundError):
+            return pd.DataFrame(columns=['Date', 'Attack Type', 'Sector', 'Victim', 'Threat Actor', 'Severity', 'Details'])
+    else:
+        # Return an empty DataFrame if the file doesn't exist
+        return pd.DataFrame(columns=['Date', 'Attack Type', 'Sector', 'Victim', 'Threat Actor', 'Severity', 'Details'])
 
-# Button to trigger a new scan
-if st.button("Scan for New Incidents"):
-    with st.spinner("Scanning Twitter and analyzing results..."):
-        # 1. FETCH DATA
-        search_query = '("data breach" OR "hacked" OR "ransomware") (India OR ".gov.in" OR ".nic.in") -is:retweet'
-        tweets = search_twitter(search_query)
-        
-        if not tweets:
-            st.warning("No new relevant tweets found in the last check.")
+# Load the data
+incident_df = load_data(DATA_FILE)
+
+if incident_df.empty:
+    st.error(f"Error: The data file '{DATA_FILE}' was not found. Please make sure it's in the same folder as the script.")
+else:
+    # --- DASHBOARD METRICS ---
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("Total Incidents", len(incident_df))
+    with col2:
+        critical_count = len(incident_df[incident_df['Severity'] == 'Critical'])
+        st.metric("Critical Severity", critical_count)
+    with col3:
+        unique_sectors = incident_df['Sector'].nunique()
+        st.metric("Affected Sectors", unique_sectors)
+    with col4:
+        unique_actors = incident_df[incident_df['Threat Actor'] != 'Unknown']['Threat Actor'].nunique()
+        st.metric("Known Threat Actors", unique_actors)
+
+    # --- DASHBOARD DISPLAY ---
+    st.header("Latest Incidents")
+    st.dataframe(incident_df, use_container_width=True, height=400)
+
+    st.header("Threat Intelligence Analytics")
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.subheader("Incidents by Attack Type")
+        # Create a bar chart of attack types
+        attack_type_counts = incident_df['Attack Type'].value_counts()
+        st.bar_chart(attack_type_counts)
+
+    with col2:
+        st.subheader("Incidents by Sector")
+        # Create a bar chart of affected sectors
+        sector_counts = incident_df['Sector'].value_counts()
+        st.bar_chart(sector_counts)
+    
+    # Additional analytics
+    col3, col4 = st.columns(2)
+    
+    with col3:
+        st.subheader("Severity Distribution")
+        severity_counts = incident_df['Severity'].value_counts()
+        st.bar_chart(severity_counts)
+    
+    with col4:
+        st.subheader("Top Threat Actors")
+        threat_actor_counts = incident_df[incident_df['Threat Actor'] != 'Unknown']['Threat Actor'].value_counts().head(10)
+        if not threat_actor_counts.empty:
+            st.bar_chart(threat_actor_counts)
         else:
-            # Load existing data to avoid duplicates
-            df = pd.read_csv(DATA_FILE)
-            existing_tweets = df['tweet_text'].tolist()
-            new_incidents = []
-
-            for tweet in tweets:
-                tweet_text = tweet['text']
-                if tweet_text in existing_tweets:
-                    continue # Skip duplicates
-                
-                # 2. ANALYZE DATA
-                analysis = analyze_text_with_gemini(tweet_text)
-                time.sleep(1) # Respect API rate limits
-
-                if analysis and analysis.get('attack_type') != "N/A":
-                    new_incident = {
-                        "timestamp": pd.Timestamp.now(),
-                        "tweet_text": tweet_text,
-                        "attack_type": analysis.get('attack_type', 'Error'),
-                        "affected_sector": analysis.get('affected_sector', 'Error'),
-                        "summary": analysis.get('summary', 'Error')
-                    }
-                    new_incidents.append(new_incident)
-
-            if new_incidents:
-                # 3. STORE DATA
-                new_df = pd.DataFrame(new_incidents)
-                updated_df = pd.concat([df, new_df], ignore_index=True)
-                updated_df.sort_values(by='timestamp', ascending=False, inplace=True)
-                updated_df.to_csv(DATA_FILE, index=False)
-                st.success(f"Found and stored {len(new_incidents)} new incident(s)!")
-            else:
-                st.info("Scan complete. No new actionable incidents found.")
-
-# 4. DISPLAY DATA
-st.header("Latest Incidents")
-try:
-    final_df = pd.read_csv(DATA_FILE)
-    st.dataframe(final_df, use_container_width=True)
-except pd.errors.EmptyDataError:
-    st.info("No incidents logged yet. Click the scan button to begin.")
+            st.info("No known threat actors identified yet.")
